@@ -53,11 +53,12 @@ export function NewReconPage() {
     setAsCorrection(false);
     setCorrectsId("");
     if (!terminatorId) return;
-    api.get(`/recon/check?terminatorId=${terminatorId}`).then((c) => {
+    const token = preview?.uploadToken ? `&uploadToken=${encodeURIComponent(preview.uploadToken)}` : "";
+    api.get(`/recon/check?terminatorId=${terminatorId}${token}`).then((c) => {
       setCheck(c);
       if (c.existingToday) { setAsCorrection(true); setCorrectsId(String(c.existingToday.id)); }
     }).catch(() => {});
-  }, [terminatorId]);
+  }, [terminatorId, preview?.uploadToken]);
 
   const submit = async () => {
     setSubmitting(true);
@@ -182,6 +183,33 @@ export function NewReconPage() {
             <Alert tone="amber">
               A reconciliation for this terminator has already been submitted today (<b>{check.existingToday.reference}</b>). A second submission must be recorded as a
               <b> correction</b> of that batch; the original and its history are preserved.
+            </Alert>
+          )}
+          {check?.comparison && (
+            <Alert tone="blue">
+              <b>Transaction comparison with {check.existingToday.reference}</b>
+              <div className="stats">
+                <Stat label="Unchanged IDs" value={check.comparison.unchanged.toLocaleString()} />
+                <Stat label="New IDs" value={check.comparison.added.length.toLocaleString()} tone={check.comparison.added.length ? "green" : undefined} />
+                <Stat label="Changed IDs" value={check.comparison.changed.length.toLocaleString()} tone={check.comparison.changed.length ? "amber" : undefined} />
+                <Stat label="Removed IDs" value={check.comparison.removed.length.toLocaleString()} tone={check.comparison.removed.length ? "red" : undefined} />
+              </div>
+              {(check.comparison.changed.length > 0 || check.comparison.added.length > 0 || check.comparison.removed.length > 0) && (
+                <details>
+                  <summary>Review transaction ID changes</summary>
+                  <div className="table-wrap" style={{ maxHeight: 260 }}>
+                    <table className="table table-compact">
+                      <thead><tr><th>Change</th><th>Trans ID</th><th>Before</th><th>Corrected</th></tr></thead>
+                      <tbody>
+                        {check.comparison.changed.map((r: any) => <tr key={`c-${r.transId}`}><td className="amber">Changed</td><td>{r.transId}</td><td>{fmtDate(r.before.transDate)} · {r.before.tag}</td><td>{fmtDate(r.after.transDate)} · {r.after.tag}</td></tr>)}
+                        {check.comparison.added.map((r: any) => <tr key={`a-${r.transId}`}><td className="green">Added</td><td>{r.transId}</td><td>—</td><td>{fmtDate(r.transDate)} · {r.tag}</td></tr>)}
+                        {check.comparison.removed.map((r: any) => <tr key={`r-${r.transId}`}><td className="err">Removed</td><td>{r.transId}</td><td>{fmtDate(r.transDate)} · {r.tag}</td><td>—</td></tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
+              <p className="muted">Confirm the changes above, then submit this file as a correction.</p>
             </Alert>
           )}
           {check && (

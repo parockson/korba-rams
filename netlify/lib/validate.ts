@@ -42,6 +42,38 @@ export interface ValidationResult {
   summary: Summary;
 }
 
+export interface TransactionSnapshot {
+  transId: string;
+  transDate: string;
+  tag: Tag;
+}
+
+export interface TransactionComparison {
+  unchanged: number;
+  added: TransactionSnapshot[];
+  removed: TransactionSnapshot[];
+  changed: Array<{ transId: string; before: TransactionSnapshot; after: TransactionSnapshot }>;
+}
+
+export function compareTransactions(previous: TransactionSnapshot[], incoming: TransactionSnapshot[]): TransactionComparison {
+  const key = (id: string) => id.trim().toLowerCase();
+  const before = new Map(previous.map((row) => [key(row.transId), row]));
+  const after = new Map(incoming.map((row) => [key(row.transId), row]));
+  const result: TransactionComparison = { unchanged: 0, added: [], removed: [], changed: [] };
+
+  after.forEach((newRow, id) => {
+    const oldRow = before.get(id);
+    if (!oldRow) result.added.push(newRow);
+    else if (oldRow.transDate !== newRow.transDate || oldRow.tag !== newRow.tag) {
+      result.changed.push({ transId: newRow.transId, before: oldRow, after: newRow });
+    } else result.unchanged++;
+  });
+  before.forEach((oldRow, id) => {
+    if (!after.has(id)) result.removed.push(oldRow);
+  });
+  return result;
+}
+
 const REQUIRED = { "trans date": "transDate", "trans id": "transId", tag: "tag" } as const;
 
 export const normHeader = (h: unknown) =>

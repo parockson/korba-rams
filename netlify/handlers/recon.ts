@@ -5,7 +5,7 @@ import { HttpError, json, optStr, readJson, reqInt } from "../lib/http";
 import { audit, roleFor } from "../lib/auth";
 import { MAX_ROWS, MAX_UPLOAD_BYTES, ORG_TZ } from "../lib/config";
 import { parseUpload } from "../lib/fileparse";
-import { validateTable } from "../lib/validate";
+import { compareTransactions, validateTable } from "../lib/validate";
 import { deleteFile, evidenceKey, getFile, putFile, stagingKey } from "../lib/storage";
 import { Where, applyBatchFilters, parseFilters, scopeBatches } from "../lib/filters";
 
@@ -64,12 +64,34 @@ route("GET", "/recon/check", { perm: "recon.create" }, async ({ url, user }) => 
     `SELECT b.id::int, b.reference, b.version, b.transaction_count AS "transactionCount" FROM reconciliation_batches b ${w.sql} LIMIT 1`,
     w.params,
   );
+  let comparison = null;
+  const uploadToken = url.searchParams.get("uploadToken");
+  if (uploadToken && TOKEN_RE.test(uploadToken)) {
+    const staged = await getFile(stagingKey(uploadToken));
+    if (staged && staged.metadata.userId === user.id && existing) {
+      const filename = String(staged.metadata.filename);
+      const result = validateFile(filename, new Uint8Array(staged.data));
+      if (!result.fatal.length) {
+        const previous = await q(
+          `SELECT trans_id AS "transId", trans_date::text AS "transDate", tag
+             FROM transaction_records WHERE batch_id = $1 ORDER BY trans_id`,
+          [existing.id],
+        );
+        comparison = compareTransactions(
+          previous as { transId: string; transDate: string; tag: "P2S" | "P2F" | "F2S" | "S2F" }[],
+          result.accepted,
+        );
+      }
+    }
+  }
+  const rw = new Where().add(`b.terminator_id = ?`, terminatorId).add(`b.is_current`);
+  scopeBatches(rw, user);
   const recent = await q(
     `SELECT b.id::int, b.reference, b.version, b.recon_date::text AS "reconDate", b.original_filename AS "filename"
-       FROM reconciliation_batches b WHERE b.terminator_id = $1 AND b.is_current ORDER BY b.id DESC LIMIT 15`,
-    [terminatorId],
+       FROM reconciliation_batches b ${rw.sql} ORDER BY b.id DESC LIMIT 15`,
+    rw.params,
   );
-  return json({ existingToday: existing ?? null, recent });
+  return json({ existingToday: existing ?? null, recent, comparison });
 });
 
 /* ---- Step 3: commit. One atomic SQL statement creates batch + transactions + exceptions + audit. ---- */

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCsv, parseDate, validateTable } from "../netlify/lib/validate";
+import { compareTransactions, parseCsv, parseDate, validateTable } from "../netlify/lib/validate";
 
 const csv = (s: string) => validateTable(parseCsv(s));
 
@@ -60,4 +60,24 @@ test("csv parser handles quotes, BOM, semicolons", () => {
 test("max rows enforced", () => {
   const rows = [["Trans Date", "Trans ID", "Tag"], ...Array.from({ length: 5 }, (_, i) => ["2026-11-15", `A${i}`, "P2S"])];
   assert.match(validateTable(rows, { maxRows: 3 }).fatal[0], /maximum/);
+});
+
+test("transaction comparison identifies unchanged, changed, added and removed IDs", () => {
+  const comparison = compareTransactions(
+    [
+      { transId: "A1", transDate: "2026-11-15", tag: "P2S" },
+      { transId: "A2", transDate: "2026-11-16", tag: "F2S" },
+      { transId: "A3", transDate: "2026-11-17", tag: "P2F" },
+    ],
+    [
+      { transId: "a1", transDate: "2026-11-15", tag: "P2S" },
+      { transId: "A2", transDate: "2026-11-16", tag: "S2F" },
+      { transId: "A4", transDate: "2026-11-18", tag: "P2S" },
+    ],
+  );
+  assert.equal(comparison.unchanged, 1);
+  assert.equal(comparison.changed.length, 1);
+  assert.equal(comparison.changed[0].transId, "A2");
+  assert.deepEqual(comparison.added.map((r) => r.transId), ["A4"]);
+  assert.deepEqual(comparison.removed.map((r) => r.transId), ["A3"]);
 });
