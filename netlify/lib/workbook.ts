@@ -16,7 +16,8 @@ export function buildWorkbook(sheets: Sheet[]): ArrayBuffer {
       return { wch: Math.min(Math.max(longest + 2, 10), 60) };
     });
     ws["!freeze"] = { xSplit: 0, ySplit: 1 } as any;
-    XLSX.utils.book_append_sheet(wb, ws, s.name.replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
+    const name = s.name.replace(/[\\/?*[\]:]/g, " ").slice(0, 31);
+    XLSX.utils.book_append_sheet(wb, ws, name.toLowerCase() === "history" ? "Event Log" : name);
   }
   return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
 }
