@@ -10,9 +10,24 @@ function BatchDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const { can } = useSession();
   const [d, setD] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => { api.get(`/batches/${id}`).then(setD).catch((e) => setError(errMsg(e))); }, [id]);
   if (!d) return <Modal title="Reconciliation batch" onClose={onClose}>{error ? <Alert>{error}</Alert> : <p className="muted">Loading…</p>}</Modal>;
   const b = d.batch;
+  const deleteBatch = async () => {
+    const reason = window.prompt("Reason for deleting this wrong reconciliation upload:");
+    if (!reason?.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/batches/${b.id}`, { reason: reason.trim() });
+      onClose();
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Modal wide onClose={onClose} title={<>{b.reference} · v{b.version} {b.isCurrent ? <Badge tone="green">Current</Badge> : <Badge tone="amber">Superseded</Badge>}</>}>
       <div className="kv">
@@ -40,6 +55,7 @@ function BatchDetail({ id, onClose }: { id: number; onClose: () => void }) {
         <button className="btn btn-primary" onClick={() => go(`/search?batch=${b.id}`)}>View transactions</button>
         {can("exceptions.view") && <button className="btn" onClick={() => go(`/exceptions?batch=${b.id}`)}>View exceptions</button>}
         <a className="btn" href={`/api/batches/${b.id}/file`}>⬇ Download original file</a>
+        {can("recon.delete") && <button className="btn" onClick={deleteBatch} disabled={busy}>Delete wrong upload</button>}
       </div>
       {d.versions.length > 1 && (
         <>
@@ -54,8 +70,8 @@ function BatchDetail({ id, onClose }: { id: number; onClose: () => void }) {
         <details>
           <summary><b>{b.rejectedCount} rejected row(s) excluded at submission</b></summary>
           <table className="table table-compact">
-            <thead><tr><th>Row</th><th>Trans Date</th><th>Trans ID</th><th>Tag</th><th>Problem</th></tr></thead>
-            <tbody>{b.rejectedRows.map((r: any) => <tr key={r.rowNumber}><td>{r.rowNumber}</td><td>{r.transDate}</td><td>{r.transId}</td><td>{r.tag}</td><td className="err">{r.errors.join("; ")}</td></tr>)}</tbody>
+            <thead><tr><th>Row</th><th>Trans Date</th><th>Trans ID</th><th>Amount</th><th>Tag</th><th>Problem</th></tr></thead>
+            <tbody>{b.rejectedRows.map((r: any) => <tr key={r.rowNumber}><td>{r.rowNumber}</td><td>{r.transDate}</td><td>{r.transId}</td><td>{r.amount ?? "—"}</td><td>{r.tag}</td><td className="err">{r.errors.join("; ")}</td></tr>)}</tbody>
           </table>
         </details>
       )}

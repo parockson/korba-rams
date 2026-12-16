@@ -32,7 +32,7 @@ async function exceptionSheets(f: Filters, user: SessionUser, extra: Partial<Fil
   const ff = { ...f, ...extra, onlyExceptions: true };
   const { w, tz } = txBase(ff, user);
   const register = await q(
-    `SELECT e.display_id AS "Exception ID", t.display_id AS "Transaction record ID", t.trans_id AS "Trans ID", t.trans_date::text AS "Trans Date",
+    `SELECT e.display_id AS "Exception ID", t.display_id AS "Transaction record ID", t.trans_id AS "Trans ID", t.trans_date::text AS "Trans Date", t.amount::float8 AS "Amount",
             b.recon_date::text AS "Recon Date", b.reference AS "Batch", tm.name AS "Terminator", t.tag AS "Tag",
             e.status AS "Status", e.issue_description AS "Issue description", e.follow_up_name AS "Follow-up person",
             (SELECT count(*) FROM exception_comments c WHERE c.exception_id = e.id)::int AS "Comments",
@@ -81,7 +81,7 @@ const REPORTS: Record<string, { title: string; build: Builder }> = {
       const { w, tz } = txBase(f, user);
       const withExc = can(user, "exceptions.view");
       const results = await q(
-        `SELECT t.display_id AS "ID", t.trans_id AS "Trans ID", t.trans_date::text AS "Trans Date", b.recon_date::text AS "Recon Date", b.reference AS "Batch",
+        `SELECT t.display_id AS "ID", t.trans_id AS "Trans ID", t.trans_date::text AS "Trans Date", t.amount::float8 AS "Amount", b.recon_date::text AS "Recon Date", b.reference AS "Batch",
                 tm.name AS "Terminator", t.tag AS "Tag"
                 ${withExc ? `, e.display_id AS "Exception ID", e.status AS "Exception status", e.follow_up_name AS "Follow-up person",
                 (SELECT count(*) FROM exception_comments c WHERE c.exception_id = e.id)::int AS "Comments",
@@ -124,7 +124,7 @@ const REPORTS: Record<string, { title: string; build: Builder }> = {
       }));
       const w2 = txWhere(f, user);
       const rows = await q(
-        `SELECT t.display_id AS "ID", t.trans_id AS "Trans ID", t.trans_date::text AS "Trans Date", b.recon_date::text AS "Recon Date", b.reference AS "Batch",
+        `SELECT t.display_id AS "ID", t.trans_id AS "Trans ID", t.trans_date::text AS "Trans Date", t.amount::float8 AS "Amount", b.recon_date::text AS "Recon Date", b.reference AS "Batch",
                 tm.name AS "Terminator", t.tag AS "Tag" ${TX_FROM} ${w2.sql} ORDER BY t.tag, b.recon_date DESC, t.id LIMIT ${MAX_EXPORT_ROWS + 1}`,
         w2.params,
       );
@@ -266,10 +266,16 @@ route("POST", "/export/:report", { perm: "reports.export" }, async ({ req, user,
       ...(out.truncated ? [{ Item: "Note", Value: `Results were limited to the first ${MAX_EXPORT_ROWS} rows. Narrow the filters to export the rest.` }] : []),
     ],
   };
-  const bytes = buildWorkbook([info, ...out.sheets]);
+  let bytes: ArrayBuffer;
+  try {
+    bytes = buildWorkbook([info, ...out.sheets]);
+  } catch (e) {
+    console.error("RAMS workbook build failed:", e);
+    throw new HttpError(500, "The Excel workbook could not be generated.");
+  }
   await audit(user, "report.exported", "report", params.report, { filters: params.report === "audit" ? body.auditFilters : f });
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
-  return new Response(bytes as unknown as BodyInit, {
+  return new Response(bytes, {
     headers: {
       "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "content-disposition": `attachment; filename="RAMS_${params.report}_${stamp}.xlsx"`,

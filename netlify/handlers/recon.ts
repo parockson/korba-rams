@@ -73,12 +73,12 @@ route("GET", "/recon/check", { perm: "recon.create" }, async ({ url, user }) => 
       const result = validateFile(filename, new Uint8Array(staged.data));
       if (!result.fatal.length) {
         const previous = await q(
-          `SELECT trans_id AS "transId", trans_date::text AS "transDate", tag
-             FROM transaction_records WHERE batch_id = $1 ORDER BY trans_id`,
+          `SELECT trans_id AS "transId", trans_date::text AS "transDate", amount::text AS "amount", tag
+             FROM transaction_records WHERE batch_id = $1 AND deleted_at IS NULL ORDER BY trans_id`,
           [existing.id],
         );
         comparison = compareTransactions(
-          previous as { transId: string; transDate: string; tag: "P2S" | "P2F" | "F2S" | "S2F" }[],
+          previous as { transId: string; transDate: string; amount: string; tag: "P2S" | "P2F" | "F2S" | "S2F" }[],
           result.accepted,
         );
       }
@@ -147,7 +147,7 @@ route("POST", "/recon/submit", { perm: "recon.create" }, async ({ req, user }) =
   const uid = P(user.id);
   const roleName = roleFor(user, "recon.create");
   const rowsJson = JSON.stringify(
-    result.accepted.map((r) => ({ row_number: r.rowNumber, trans_id: r.transId, trans_date: r.transDate, tag: r.tag })),
+    result.accepted.map((r) => ({ row_number: r.rowNumber, trans_id: r.transId, trans_date: r.transDate, amount: r.amount, tag: r.tag })),
   );
   const auditDetail = JSON.stringify({
     filename, sha256: hash, terminatorId, statusId, transactions: s.total, exceptions: s.exceptions,
@@ -165,13 +165,13 @@ route("POST", "/recon/submit", { perm: "recon.create" }, async ({ req, user }) =
              ${P(version)}::int, ${parentP}::bigint, ${P(reason)}::text
        WHERE (${parentP}::bigint IS NOT NULL OR NOT EXISTS (
                SELECT 1 FROM reconciliation_batches x
-                WHERE x.terminator_id = ${termP}::int AND x.is_current AND x.recon_date = (now() AT TIME ZONE ${tz}::text)::date))
+                WHERE x.terminator_id = ${termP}::int AND x.is_current AND x.deleted_at IS NULL AND x.recon_date = (now() AT TIME ZONE ${tz}::text)::date))
          AND (${parentP}::bigint IS NULL OR EXISTS (SELECT 1 FROM reconciliation_batches x WHERE x.id = ${parentP}::bigint AND x.is_current))
       RETURNING id, reference, recon_date
     ), tx AS (
-      INSERT INTO transaction_records (batch_id, row_number, trans_id, trans_date, tag)
-      SELECT ins.id, r.row_number, r.trans_id, r.trans_date::date, r.tag
-        FROM ins, jsonb_to_recordset(${P(rowsJson)}::jsonb) AS r(row_number int, trans_id text, trans_date text, tag text)
+      INSERT INTO transaction_records (batch_id, row_number, trans_id, trans_date, amount, tag)
+      SELECT ins.id, r.row_number, r.trans_id, r.trans_date::date, r.amount::numeric, r.tag
+        FROM ins, jsonb_to_recordset(${P(rowsJson)}::jsonb) AS r(row_number int, trans_id text, trans_date text, amount text, tag text)
       RETURNING id, tag
     ), exc AS (
       INSERT INTO exceptions (transaction_id, batch_id, tag)
@@ -207,7 +207,7 @@ route("POST", "/recon/submit", { perm: "recon.create" }, async ({ req, user }) =
   if (!row) {
     await deleteFile(key);
     const dup = await one(
-      `SELECT id::int, reference FROM reconciliation_batches WHERE terminator_id = $1 AND is_current AND recon_date = (now() AT TIME ZONE $2)::date LIMIT 1`,
+      `SELECT id::int, reference FROM reconciliation_batches WHERE terminator_id = $1 AND is_current AND deleted_at IS NULL AND recon_date = (now() AT TIME ZONE $2)::date LIMIT 1`,
       [terminatorId, ORG_TZ()],
     );
     throw new HttpError(
@@ -298,4 +298,54 @@ route("GET", "/batches/:id/file", { perm: "recon.view" }, async ({ user, params 
       "cache-control": "no-store",
     },
   });
+});
+
+route("DELETE", "/batches/:id", { perm: "recon.delete" }, async ({ req, user, params }) => {
+  const id = reqInt(params.id, "Batch");
+  const body = await readJson(req);
+  const reason = optStr(body.reason, 1000);
+  if (!reason || reason.length < 5) throw new HttpError(400, "State a deletion reason of at least 5 characters.");
+  const scopeSql = user.terminatorScope.length ? "AND terminator_id = ANY($6::int[])" : "";
+  const deleted = await one(
+    `WITH updated AS (
+       UPDATE reconciliation_batches SET deleted_at = now(), deleted_by = $1, deletion_reason = $2, is_current = false
+       WHERE id = $3 AND deleted_at IS NULL ${scopeSql} RETURNING reference
+     ), logged AS (
+       INSERT INTO audit_logs (user_id, username, role_name, action, entity_type, entity_id, detail)
+       SELECT $1::int, $4::text, $5::text, 'recon.batch_deleted', 'batch', reference,
+              jsonb_build_object('reason', $2::text) FROM updated RETURNING id
+     )
+     SELECT reference FROM updated`,
+    user.terminatorScope.length
+      ? [user.id, reason, id, user.username, user.roles.map((r) => r.name).join(", "), user.terminatorScope]
+      : [user.id, reason, id, user.username, user.roles.map((r) => r.name).join(", ")],
+  );
+  if (!deleted) throw new HttpError(404, "Reconciliation batch not found or already deleted.");
+  return json({ ok: true, reference: deleted.reference });
+});
+
+route("DELETE", "/transactions/:id", { perm: "recon.delete" }, async ({ req, user, params }) => {
+  const id = reqInt(params.id, "Transaction");
+  const body = await readJson(req);
+  const reason = optStr(body.reason, 1000);
+  if (!reason || reason.length < 5) throw new HttpError(400, "State a deletion reason of at least 5 characters.");
+  const deleted = await one(
+    `WITH updated AS (
+       UPDATE transaction_records t SET deleted_at = now(), deleted_by = $1, deletion_reason = $2
+       FROM reconciliation_batches b
+       WHERE t.batch_id = b.id AND t.id = $3 AND t.deleted_at IS NULL AND b.deleted_at IS NULL
+         ${user.terminatorScope.length ? "AND b.terminator_id = ANY($6::int[])" : ""}
+       RETURNING t.display_id AS "displayId", t.trans_id AS "transId"
+     ), logged AS (
+       INSERT INTO audit_logs (user_id, username, role_name, action, entity_type, entity_id, detail)
+       SELECT $1::int, $4::text, $5::text, 'recon.transaction_deleted', 'transaction', "displayId",
+              jsonb_build_object('transId', "transId", 'reason', $2::text) FROM updated RETURNING id
+     )
+     SELECT "displayId", "transId" FROM updated`,
+    user.terminatorScope.length
+      ? [user.id, reason, id, user.username, user.roles.map((r) => r.name).join(", "), user.terminatorScope]
+      : [user.id, reason, id, user.username, user.roles.map((r) => r.name).join(", ")],
+  );
+  if (!deleted) throw new HttpError(404, "Transaction not found or already deleted.");
+  return json({ ok: true, displayId: deleted.displayId, transId: deleted.transId });
 });

@@ -10,7 +10,9 @@ async function getAccessible(user: SessionUser, id: number) {
   const w = new Where().add(`e.id = ?`, id);
   scopeBatches(w, user);
   const e = await one(
-    `SELECT e.id::int AS id, e.status, e.follow_up_name, e.issue_description FROM exceptions e JOIN reconciliation_batches b ON b.id = e.batch_id ${w.sql}`,
+    `SELECT e.id::int AS id, e.status, e.follow_up_name, e.issue_description FROM exceptions e JOIN reconciliation_batches b ON b.id = e.batch_id
+      WHERE b.deleted_at IS NULL AND EXISTS (SELECT 1 FROM transaction_records t WHERE t.id = e.transaction_id AND t.deleted_at IS NULL)
+        ${w.parts.length ? `AND ${w.parts.join(" AND ")}` : ""}`,
     w.params,
   );
   if (!e) throw new HttpError(404, "Exception not found.");

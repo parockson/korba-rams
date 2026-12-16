@@ -5,7 +5,7 @@ import { can } from "../lib/auth";
 import { TX_FROM, parseFilters, scopeBatches, txWhere, Where } from "../lib/filters";
 
 export const RESULT_COLS = `
-  t.id::int AS "id", t.display_id AS "displayId", t.trans_id AS "transId", t.trans_date::text AS "transDate",
+  t.id::int AS "id", t.display_id AS "displayId", t.trans_id AS "transId", t.trans_date::text AS "transDate", t.amount::float8 AS "amount",
   b.recon_date::text AS "reconDate", b.id::int AS "batchId", b.reference AS "batchRef", b.version AS "batchVersion", b.is_current AS "batchIsCurrent",
   tm.name AS terminator, t.tag,
   e.id::int AS "exceptionId", e.display_id AS "exceptionDisplayId", e.status AS "exceptionStatus", e.follow_up_name AS "followUp",
@@ -15,7 +15,9 @@ export const RESULT_COLS = `
   (SELECT count(*)::int FROM exception_comments c WHERE c.exception_id = e.id) AS "commentCount",
   (SELECT left(c.body, 160) FROM exception_comments c WHERE c.exception_id = e.id ORDER BY c.id DESC LIMIT 1) AS "latestComment",
   (SELECT left(r.explanation, 160) FROM exception_resolutions r WHERE r.exception_id = e.id ORDER BY r.id DESC LIMIT 1) AS "resolution",
-  (SELECT count(*)::int FROM transaction_records t2 WHERE lower(t2.trans_id) = lower(t.trans_id)) AS "occurrences"`;
+  (SELECT count(*)::int FROM transaction_records t2
+    JOIN reconciliation_batches b2 ON b2.id = t2.batch_id
+    WHERE lower(t2.trans_id) = lower(t.trans_id) AND t2.deleted_at IS NULL AND b2.deleted_at IS NULL) AS "occurrences"`;
 
 const SORTS: Record<string, string> = {
   recent: "b.recon_date DESC, t.id DESC",
@@ -60,14 +62,14 @@ route("GET", "/transactions/:id", { perm: "recon.view" }, async ({ user, params 
   );
   if (!tx) throw new HttpError(404, "Transaction record not found.");
   const occurrences = await q(
-    `SELECT t2.id::int AS id, t2.display_id AS "displayId", t2.trans_date::text AS "transDate", t2.tag, b.recon_date::text AS "reconDate",
+    `SELECT t2.id::int AS id, t2.display_id AS "displayId", t2.trans_date::text AS "transDate", t2.amount::float8 AS "amount", t2.tag, b.recon_date::text AS "reconDate",
             b.id::int AS "batchId", b.reference AS "batchRef", b.version AS "batchVersion", b.is_current AS "batchIsCurrent", tm.name AS terminator,
             e.display_id AS "exceptionDisplayId", e.status AS "exceptionStatus"
        FROM transaction_records t2
        JOIN reconciliation_batches b ON b.id = t2.batch_id
        JOIN terminators tm ON tm.id = b.terminator_id
        LEFT JOIN exceptions e ON e.transaction_id = t2.id
-      WHERE lower(t2.trans_id) = lower($1) ${user.terminatorScope.length ? "AND b.terminator_id = ANY($2::int[])" : ""}
+      WHERE lower(t2.trans_id) = lower($1) AND t2.deleted_at IS NULL AND b.deleted_at IS NULL ${user.terminatorScope.length ? "AND b.terminator_id = ANY($2::int[])" : ""}
       ORDER BY b.submitted_at, t2.id`,
     user.terminatorScope.length ? [tx.transId, user.terminatorScope] : [tx.transId],
   );

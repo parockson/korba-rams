@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errMsg } from "../api";
 import { useSession } from "../session";
 import { Alert, Badge, Modal, StatusBadge, TagBadge, useDebounced, useToast } from "../ui";
-import { fmtDate, fmtDateTime } from "../format";
+import { fmtAmount, fmtDate, fmtDateTime } from "../format";
 
 const EVENT_LABEL: Record<string, string> = {
   created: "Exception created", comment: "Comment added", assigned: "Assigned", reassigned: "Reassigned", issue_updated: "Issue description updated",
@@ -100,14 +100,32 @@ export function RecordDetail({ transactionId, onClose, onChanged }: { transactio
   const st: string | undefined = ex?.status;
   const exId = ex?.id;
   const editable = st && st !== "closed";
+  const deleteTransaction = async () => {
+    const reason = window.prompt("Reason for deleting this wrong transaction ID:");
+    if (!reason?.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/transactions/${transactionId}`, { reason: reason.trim() });
+      toast.show("Transaction deleted");
+      onChanged?.();
+      onClose();
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <Modal wide onClose={onClose} title={<>{tx.displayId} · {tx.transId} <TagBadge tag={tx.tag} /></>}>
       {toast.node}
       {error && <Alert>{error}</Alert>}
+      {can("recon.delete") && <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn" onClick={deleteTransaction} disabled={busy}>Delete wrong transaction</button></div>}
       <div className="kv">
         <div><span>Trans ID</span><b>{tx.transId}</b></div>
         <div><span>Trans Date</span><b>{fmtDate(tx.transDate)}</b></div>
+        <div><span>Amount</span><b>{fmtAmount(tx.amount)}</b></div>
         <div><span>Recon Date</span><b>{fmtDate(tx.reconDate)}</b></div>
         <div><span>Terminator</span><b>{tx.terminator}</b></div>
         <div><span>Batch</span><b>{tx.batchRef} (v{tx.batchVersion}{tx.batchIsCurrent ? "" : ", superseded"})</b></div>
@@ -121,12 +139,12 @@ export function RecordDetail({ transactionId, onClose, onChanged }: { transactio
           <summary>This Trans ID appears in {data.occurrences.length} reconciliation records</summary>
           <p className="muted">Shown for audit visibility — a repeated ID is not necessarily an error.</p>
           <table className="table table-compact">
-            <thead><tr><th>Record</th><th>Batch</th><th>Recon Date</th><th>Trans Date</th><th>Terminator</th><th>Tag</th><th>Exception</th></tr></thead>
+            <thead><tr><th>Record</th><th>Batch</th><th>Recon Date</th><th>Trans Date</th><th>Amount</th><th>Terminator</th><th>Tag</th><th>Exception</th></tr></thead>
             <tbody>
               {data.occurrences.map((o: any) => (
                 <tr key={o.id} className={o.id === tx.id ? "row-current" : ""}>
                   <td>{o.displayId}{o.id === tx.id && " (this)"}</td><td>{o.batchRef} v{o.batchVersion}{o.batchIsCurrent ? "" : " (superseded)"}</td>
-                  <td>{fmtDate(o.reconDate)}</td><td>{fmtDate(o.transDate)}</td><td>{o.terminator}</td><td><TagBadge tag={o.tag} /></td>
+                  <td>{fmtDate(o.reconDate)}</td><td>{fmtDate(o.transDate)}</td><td>{fmtAmount(o.amount)}</td><td>{o.terminator}</td><td><TagBadge tag={o.tag} /></td>
                   <td>{o.exceptionDisplayId ? <><span>{o.exceptionDisplayId} </span><StatusBadge status={o.exceptionStatus} /></> : "—"}</td>
                 </tr>
               ))}

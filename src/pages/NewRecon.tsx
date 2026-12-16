@@ -4,7 +4,7 @@ import { useSession, go } from "../session";
 import { Alert, Field, Stat, TagBadge } from "../ui";
 import { fmtBytes, fmtDate, pct } from "../format";
 
-const TEMPLATE = "Trans Date,Trans ID,Tag\n2026-11-15,MTN0012345,F2S\n2026-11-16,MTN0012346,P2S\n2026-11-17,MTN0012347,S2F\n2026-11-18,MTN0012348,P2F\n";
+const TEMPLATE = "Trans Date,Trans ID,Amount,Tag\n2026-11-15,MTN0012345,1250.50,F2S\n2026-11-16,MTN0012346,980.00,P2S\n2026-11-17,MTN0012347,0.00,S2F\n2026-11-18,MTN0012348,450.75,P2F\n";
 
 export function NewReconPage() {
   const { session } = useSession();
@@ -109,7 +109,7 @@ export function NewReconPage() {
 
       <div className="card">
         <h3>1. Upload file</h3>
-        <p className="muted">Accepted: .xlsx, .xls, .csv with exactly these columns: <b>Trans Date</b>, <b>Trans ID</b>, <b>Tag</b> (P2S, P2F, F2S, S2F). Do not include a Recon Date — RAMS generates it when you submit.{" "}
+        <p className="muted">Accepted: .xlsx, .xls, .csv with exactly these columns: <b>Trans Date</b>, <b>Trans ID</b>, <b>Amount</b>, <b>Tag</b> (P2S, P2F, F2S, S2F). Every transaction must have an amount, including 0.00. Do not include a Recon Date — RAMS generates it when you submit.{" "}
           <button className="link" onClick={() => {
             const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([TEMPLATE], { type: "text/csv" })); a.download = "RAMS_template.csv"; a.click();
           }}>Download CSV template</button></p>

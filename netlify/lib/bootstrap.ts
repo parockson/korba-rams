@@ -43,6 +43,13 @@ async function run() {
         [created.id, role.permissions],
       );
     }
+    if (role.name === "Administrator") {
+      await q(
+        `INSERT INTO role_permissions (role_id, permission_key)
+         SELECT id, 'recon.delete' FROM roles WHERE name = 'Administrator'
+         ON CONFLICT DO NOTHING`,
+      );
+    }
   }
   const count = await one<{ n: number }>(`SELECT count(*)::int AS n FROM users`);
   if (count && count.n === 0 && process.env.ADMIN_PASSWORD) {

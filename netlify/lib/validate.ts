@@ -9,6 +9,7 @@ export interface AcceptedRow {
   rowNumber: number; // 1-based spreadsheet row (header is row 1)
   transDate: string; // ISO yyyy-mm-dd
   transId: string;
+  amount: string;
   tag: Tag;
 }
 
@@ -16,6 +17,7 @@ export interface RejectedRow {
   rowNumber: number;
   transDate: string;
   transId: string;
+  amount: string;
   tag: string;
   errors: string[];
 }
@@ -45,6 +47,7 @@ export interface ValidationResult {
 export interface TransactionSnapshot {
   transId: string;
   transDate: string;
+  amount: string;
   tag: Tag;
 }
 
@@ -64,7 +67,7 @@ export function compareTransactions(previous: TransactionSnapshot[], incoming: T
   after.forEach((newRow, id) => {
     const oldRow = before.get(id);
     if (!oldRow) result.added.push(newRow);
-    else if (oldRow.transDate !== newRow.transDate || oldRow.tag !== newRow.tag) {
+    else if (oldRow.transDate !== newRow.transDate || oldRow.amount !== newRow.amount || oldRow.tag !== newRow.tag) {
       result.changed.push({ transId: newRow.transId, before: oldRow, after: newRow });
     } else result.unchanged++;
   });
@@ -74,7 +77,7 @@ export function compareTransactions(previous: TransactionSnapshot[], incoming: T
   return result;
 }
 
-const REQUIRED = { "trans date": "transDate", "trans id": "transId", tag: "tag" } as const;
+const REQUIRED = { "trans date": "transDate", "trans id": "transId", amount: "amount", tag: "tag" } as const;
 
 export const normHeader = (h: unknown) =>
   String(h ?? "")
@@ -125,6 +128,19 @@ export function parseDate(v: unknown): string | null {
   return null;
 }
 
+export function parseAmount(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  let s = typeof v === "number" ? String(v) : String(v).trim();
+  if (!s) return null;
+  s = s.replace(/,/g, "").replace(/^[^\d+\-.]+|[^\d.+-]+$/g, "");
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/u.test(s)) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return null;
+  const decimals = s.includes(".") ? s.split(".")[1].length : 0;
+  if (decimals > 2) return null;
+  return n.toFixed(2);
+}
+
 const cellText = (v: unknown): string => {
   if (v === null || v === undefined) return "";
   if (v instanceof Date) return parseDate(v) ?? "";
@@ -167,7 +183,7 @@ export function validateTable(rows: unknown[][], opts: { maxRows?: number } = {}
     .filter(([, f]) => idx[f as keyof typeof idx] === undefined)
     .map(([label]) => label.replace(/\b\w/g, (c) => c.toUpperCase()).replace("Id", "ID"));
   if (missing.length) {
-    result.fatal.push(`Missing required column(s): ${missing.join(", ")}. The file must contain Trans Date, Trans ID and Tag.`);
+    result.fatal.push(`Missing required column(s): ${missing.join(", ")}. The file must contain Trans Date, Trans ID, Amount and Tag.`);
   }
   if (result.ignoredColumns.length) {
     result.warnings.push(
@@ -185,14 +201,17 @@ export function validateTable(rows: unknown[][], opts: { maxRows?: number } = {}
     const rowNumber = i + 2;
     const rawDate = row[idx.transDate!];
     const rawId = row[idx.transId!];
+    const rawAmount = row[idx.amount!];
     const rawTag = row[idx.tag!];
-    const isBlank = [rawDate, rawId, rawTag].every((c) => cellText(c).trim() === "");
+    const isBlank = [rawDate, rawId, rawAmount, rawTag].every((c) => cellText(c).trim() === "");
     if (isBlank) return; // wholly blank lines are skipped, not counted as errors
     const errors: string[] = [];
     const transId = cellText(rawId).trim();
+    const amount = parseAmount(rawAmount);
     const tag = cellText(rawTag).trim().toUpperCase();
     const transDate = parseDate(rawDate);
     if (!transId) errors.push("Trans ID is blank");
+    if (amount === null) errors.push(cellText(rawAmount).trim() ? `Amount "${cellText(rawAmount).trim()}" is not valid` : "Amount is blank");
     if (transDate === null) errors.push(cellText(rawDate).trim() ? `Trans Date "${cellText(rawDate).trim()}" is not a valid date` : "Trans Date is blank");
     if (!(TAGS as readonly string[]).includes(tag)) {
       errors.push(tag ? `Tag "${cellText(rawTag).trim()}" is not valid (allowed: P2S, P2F, F2S, S2F)` : "Tag is blank");
@@ -208,11 +227,12 @@ export function validateTable(rows: unknown[][], opts: { maxRows?: number } = {}
         rowNumber,
         transDate: transDate ?? cellText(rawDate).trim(),
         transId,
+        amount: cellText(rawAmount).trim(),
         tag: cellText(rawTag).trim(),
         errors,
       });
     } else {
-      result.accepted.push({ rowNumber, transDate: transDate!, transId, tag: tag as Tag });
+      result.accepted.push({ rowNumber, transDate: transDate!, transId, amount: amount!, tag: tag as Tag });
     }
   });
   // A Trans ID whose first occurrence was itself rejected for another reason still blocks later copies;

@@ -3,7 +3,7 @@ import { api, errMsg } from "../api";
 import { useSession } from "../session";
 import { Alert, Pager, StatusBadge, TagBadge } from "../ui";
 import { FilterBar, cleanFilters } from "../FilterBar";
-import { fmtDate, fmtDateTime } from "../format";
+import { fmtAmount, fmtDate, fmtDateTime } from "../format";
 import type { Filters } from "../types";
 import { RecordDetail } from "./RecordDetail";
 
@@ -96,7 +96,7 @@ export function SearchPage({ mode, initial }: { mode: "search" | "exceptions"; i
           <table className="table">
             <thead>
               <tr>
-                <th>ID</th><th>Trans ID</th><th title="Date of the underlying transaction">Trans Date</th><th title="Date RAMS recorded the submission">Recon Date</th>
+                <th>ID</th><th>Trans ID</th><th title="Date of the underlying transaction">Trans Date</th><th>Amount</th><th title="Date RAMS recorded the submission">Recon Date</th>
                 <th>Terminator</th><th>Tag</th>
                 {showExc && <><th>Comments</th><th>Resolution</th><th>Closure</th></>}
                 <th>History</th>
@@ -108,6 +108,7 @@ export function SearchPage({ mode, initial }: { mode: "search" | "exceptions"; i
                   <td>{r.displayId}</td>
                   <td><b>{r.transId}</b>{r.occurrences > 1 && <span className="repeat" title="This Trans ID appears in more than one reconciliation record"> ×{r.occurrences}</span>}</td>
                   <td>{fmtDate(r.transDate)}</td>
+                  <td>{fmtAmount(r.amount)}</td>
                   <td>{fmtDate(r.reconDate)}{!r.batchIsCurrent && <span className="muted"> (superseded)</span>}</td>
                   <td>{r.terminator}</td>
                   <td><TagBadge tag={r.tag} /></td>
@@ -129,8 +130,8 @@ export function SearchPage({ mode, initial }: { mode: "search" | "exceptions"; i
                   <td><button className="link" onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>Comments & history</button></td>
                 </tr>
               ))}
-              {data && data.rows.length === 0 && <tr><td colSpan={10} className="empty">No records match these filters.</td></tr>}
-              {!data && <tr><td colSpan={10} className="empty">{loading ? "Loading…" : ""}</td></tr>}
+              {data && data.rows.length === 0 && <tr><td colSpan={11} className="empty">No records match these filters.</td></tr>}
+              {!data && <tr><td colSpan={11} className="empty">{loading ? "Loading…" : ""}</td></tr>}
             </tbody>
           </table>
         </div>

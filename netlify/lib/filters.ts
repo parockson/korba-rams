@@ -81,6 +81,7 @@ export function parseFilters(raw: any): Filters {
 
 /** Terminator data-access scope: an empty scope means all terminators. */
 export function scopeBatches(w: Where, user: SessionUser, col = "b.terminator_id") {
+  w.add(`b.deleted_at IS NULL`);
   if (user.terminatorScope.length) w.add(`${col} = ANY(?::int[])`, user.terminatorScope);
 }
 
@@ -98,6 +99,7 @@ export function applyBatchFilters(w: Where, f: Filters, user: SessionUser) {
 
 /** Transaction + exception filters. Aliases: t = transaction_records, e = exceptions (LEFT JOIN). */
 export function applyTxFilters(w: Where, f: Filters) {
+  w.add(`t.deleted_at IS NULL`);
   if (f.transId) w.add(`t.trans_id ILIKE ? ESCAPE '\\'`, `%${escapeLike(f.transId)}%`);
   if (f.transIds) w.add(`lower(t.trans_id) = ANY(?::text[])`, f.transIds.map((s) => s.toLowerCase()));
   if (f.transFrom) w.add(`t.trans_date >= ?::date`, f.transFrom);

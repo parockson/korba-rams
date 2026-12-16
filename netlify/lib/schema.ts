@@ -25,6 +25,7 @@ export const PERMISSIONS: [key: string, group: string, description: string][] = 
   ["settings.manage", "Administration", "Manage reconciliation status options"],
   ["recon.create", "Reconciliation", "Create reconciliation submissions and upload transaction files"],
   ["recon.view", "Reconciliation", "View reconciliation batches and transaction records"],
+  ["recon.delete", "Reconciliation", "Delete wrong reconciliation uploads and transaction rows"],
   ["exceptions.view", "Exceptions", "View exception cases"],
   ["exceptions.comment", "Exceptions", "Add comments to exception cases"],
   ["exceptions.assign", "Exceptions", "Assign / reassign the follow-up person"],
@@ -48,7 +49,7 @@ export const DEFAULT_ROLES: {
     isAuditor: false,
     permissions: [
       "users.manage", "roles.manage", "terminators.manage", "settings.manage",
-      "recon.view", "exceptions.view", "dashboard.view", "reports.export", "audit.view",
+      "recon.view", "recon.delete", "exceptions.view", "dashboard.view", "reports.export", "audit.view",
     ],
   },
   {
@@ -181,6 +182,7 @@ export const MIGRATIONS: Migration[] = [
          row_number int NOT NULL,
          trans_id text NOT NULL,
          trans_date date NOT NULL,
+         amount numeric(20,2) NOT NULL DEFAULT 0,
          tag text NOT NULL CHECK (tag IN ('P2S','P2F','F2S','S2F')),
          UNIQUE (batch_id, trans_id)
        )`,
@@ -339,6 +341,63 @@ export const MIGRATIONS: Migration[] = [
       `DROP TRIGGER IF EXISTS terminators_no_delete ON terminators`,
       `CREATE TRIGGER terminators_no_delete BEFORE DELETE ON terminators
          FOR EACH ROW EXECUTE FUNCTION rams_no_delete()`,
+    ],
+  },
+  {
+    id: "002_transaction_amount",
+    statements: [
+      `ALTER TABLE transaction_records ADD COLUMN IF NOT EXISTS amount numeric(20,2)`,
+      `UPDATE transaction_records SET amount = 0 WHERE amount IS NULL`,
+      `ALTER TABLE transaction_records ALTER COLUMN amount SET DEFAULT 0`,
+      `ALTER TABLE transaction_records ALTER COLUMN amount SET NOT NULL`,
+    ],
+  },
+  {
+    id: "003_soft_delete",
+    statements: [
+      `ALTER TABLE reconciliation_batches ADD COLUMN IF NOT EXISTS deleted_at timestamptz`,
+      `ALTER TABLE reconciliation_batches ADD COLUMN IF NOT EXISTS deleted_by int REFERENCES users(id)`,
+      `ALTER TABLE reconciliation_batches ADD COLUMN IF NOT EXISTS deletion_reason text`,
+      `ALTER TABLE transaction_records ADD COLUMN IF NOT EXISTS deleted_at timestamptz`,
+      `ALTER TABLE transaction_records ADD COLUMN IF NOT EXISTS deleted_by int REFERENCES users(id)`,
+      `ALTER TABLE transaction_records ADD COLUMN IF NOT EXISTS deletion_reason text`,
+      `DROP TRIGGER IF EXISTS transaction_records_immutable ON transaction_records`,
+      `DROP TRIGGER IF EXISTS batches_guard ON reconciliation_batches`,
+      `CREATE OR REPLACE FUNCTION rams_transaction_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN
+           RAISE EXCEPTION 'transaction_records rows cannot be hard-deleted';
+         END IF;
+         IF (to_jsonb(NEW) - 'deleted_at' - 'deleted_by' - 'deletion_reason') IS DISTINCT FROM
+            (to_jsonb(OLD) - 'deleted_at' - 'deleted_by' - 'deletion_reason') THEN
+           RAISE EXCEPTION 'transaction_records fields are immutable';
+         END IF;
+         IF OLD.deleted_at IS NOT NULL OR NEW.deleted_at IS NULL OR NEW.deleted_by IS NULL OR NEW.deletion_reason IS NULL THEN
+           RAISE EXCEPTION 'transaction_records may only be soft-deleted once';
+         END IF;
+         RETURN NEW;
+       END;
+       $$ LANGUAGE plpgsql`,
+      `CREATE TRIGGER transaction_records_immutable BEFORE UPDATE OR DELETE ON transaction_records
+         FOR EACH ROW EXECUTE FUNCTION rams_transaction_guard()`,
+      `CREATE OR REPLACE FUNCTION rams_batch_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN
+           RAISE EXCEPTION 'reconciliation_batches rows cannot be hard-deleted';
+         END IF;
+         IF (to_jsonb(NEW) - 'is_current' - 'superseded_by' - 'deleted_at' - 'deleted_by' - 'deletion_reason') IS DISTINCT FROM
+            (to_jsonb(OLD) - 'is_current' - 'superseded_by' - 'deleted_at' - 'deleted_by' - 'deletion_reason') THEN
+           RAISE EXCEPTION 'submitted reconciliation_batches fields are immutable';
+         END IF;
+         IF (OLD.deleted_at IS DISTINCT FROM NEW.deleted_at OR OLD.deleted_by IS DISTINCT FROM NEW.deleted_by OR OLD.deletion_reason IS DISTINCT FROM NEW.deletion_reason)
+            AND (OLD.deleted_at IS NOT NULL OR NEW.deleted_at IS NULL OR NEW.deleted_by IS NULL OR NEW.deletion_reason IS NULL) THEN
+           RAISE EXCEPTION 'reconciliation_batches may only be soft-deleted once';
+         END IF;
+         RETURN NEW;
+       END;
+       $$ LANGUAGE plpgsql`,
+      `CREATE TRIGGER batches_guard BEFORE UPDATE OR DELETE ON reconciliation_batches
+         FOR EACH ROW EXECUTE FUNCTION rams_batch_guard()`,
     ],
   },
 ];

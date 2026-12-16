@@ -27,6 +27,8 @@ export const api = {
     fetch("/api" + path, { method: "POST", headers, credentials: "same-origin", body: JSON.stringify(body) }).then(parse),
   put: (path: string, body: unknown = {}) =>
     fetch("/api" + path, { method: "PUT", headers, credentials: "same-origin", body: JSON.stringify(body) }).then(parse),
+  delete: (path: string, body: unknown = {}) =>
+    fetch("/api" + path, { method: "DELETE", headers, credentials: "same-origin", body: JSON.stringify(body) }).then(parse),
   upload: (path: string, form: FormData) =>
     fetch("/api" + path, { method: "POST", headers: { "x-requested-with": "rams" }, credentials: "same-origin", body: form }).then(parse),
   /** POST that returns a file (Excel export) and triggers a browser download. */

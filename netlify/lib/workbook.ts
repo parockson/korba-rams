@@ -6,7 +6,7 @@ export interface Sheet {
   columns?: string[]; // keeps headers visible when there are no rows
 }
 
-export function buildWorkbook(sheets: Sheet[]): Uint8Array {
+export function buildWorkbook(sheets: Sheet[]): ArrayBuffer {
   const wb = XLSX.utils.book_new();
   for (const s of sheets) {
     const cols = s.columns ?? (s.rows[0] ? Object.keys(s.rows[0]) : ["(no records)"]);
@@ -18,5 +18,5 @@ export function buildWorkbook(sheets: Sheet[]): Uint8Array {
     ws["!freeze"] = { xSplit: 0, ySplit: 1 } as any;
     XLSX.utils.book_append_sheet(wb, ws, s.name.replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
   }
-  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Uint8Array;
+  return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
 }

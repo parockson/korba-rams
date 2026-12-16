@@ -22,5 +22,6 @@ export function fmtDateTime(v?: string | Date | null): string {
 }
 
 export const fmtNum = (n?: number | null) => (n === null || n === undefined ? "—" : n.toLocaleString("en-GB"));
+export const fmtAmount = (n?: number | null) => (n === null || n === undefined ? "—" : n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 export const fmtBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 export const pct = (n?: number | null) => (n === null || n === undefined ? "—" : `${n.toFixed(n % 1 ? 2 : 0)}%`);

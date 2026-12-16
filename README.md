@@ -13,8 +13,10 @@ Local: `npm install && npx netlify-cli@^26.0.0 dev`.
 
 ## Key behaviours
 - Upload → validate/preview → choose terminator + status → submit. Recon Date is generated server-side at successful submit (org timezone).
+- Upload files require Trans Date, Trans ID, Amount and Tag; amounts are stored to two decimal places and zero is allowed.
 - One atomic SQL statement creates the batch, transactions, F2S/S2F exceptions and audit entry – no partial submissions, no duplicate exceptions.
 - Same terminator + recon date twice must be filed as a **correction** (new version; original, file and exceptions preserved).
+- Administrators can soft-delete incorrect uploads or individual transaction records with a required reason; deleted records remain in audit history.
 - Rejected rows are listed, recorded on the batch, and excluded only after explicit acknowledgement.
 - Exception lifecycle: Open → Investigating → Resolution Submitted → Closed / Reopened. Close, return and reopen work only through a role flagged *auditor* that holds the permission; the role cannot be granted to non-auditor roles. Enforced on the API.
 - Comments, resolutions, closures, events and audit logs are append-only (database triggers); audit log is SHA-256 hash-chained (Audit → Verify integrity).
