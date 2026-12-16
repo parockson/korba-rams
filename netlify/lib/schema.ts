@@ -372,8 +372,8 @@ export const MIGRATIONS: Migration[] = [
          IF TG_OP = 'DELETE' THEN
            RAISE EXCEPTION 'transaction_records rows cannot be hard-deleted';
          END IF;
-         IF (to_jsonb(NEW) - 'deleted_at' - 'deleted_by' - 'deletion_reason') IS DISTINCT FROM
-            (to_jsonb(OLD) - 'deleted_at' - 'deleted_by' - 'deletion_reason') THEN
+         IF (to_jsonb(NEW) - 'display_id' - 'deleted_at' - 'deleted_by' - 'deletion_reason') IS DISTINCT FROM
+            (to_jsonb(OLD) - 'display_id' - 'deleted_at' - 'deleted_by' - 'deletion_reason') THEN
            RAISE EXCEPTION 'transaction_records fields are immutable';
          END IF;
          IF OLD.deleted_at IS NOT NULL OR NEW.deleted_at IS NULL OR NEW.deleted_by IS NULL OR NEW.deletion_reason IS NULL THEN
@@ -389,8 +389,8 @@ export const MIGRATIONS: Migration[] = [
          IF TG_OP = 'DELETE' THEN
            RAISE EXCEPTION 'reconciliation_batches rows cannot be hard-deleted';
          END IF;
-         IF (to_jsonb(NEW) - 'is_current' - 'superseded_by' - 'deleted_at' - 'deleted_by' - 'deletion_reason') IS DISTINCT FROM
-            (to_jsonb(OLD) - 'is_current' - 'superseded_by' - 'deleted_at' - 'deleted_by' - 'deletion_reason') THEN
+         IF (to_jsonb(NEW) - 'reference' - 'is_current' - 'superseded_by' - 'deleted_at' - 'deleted_by' - 'deletion_reason') IS DISTINCT FROM
+            (to_jsonb(OLD) - 'reference' - 'is_current' - 'superseded_by' - 'deleted_at' - 'deleted_by' - 'deletion_reason') THEN
            RAISE EXCEPTION 'submitted reconciliation_batches fields are immutable';
          END IF;
          IF (OLD.deleted_at IS DISTINCT FROM NEW.deleted_at OR OLD.deleted_by IS DISTINCT FROM NEW.deleted_by OR OLD.deletion_reason IS DISTINCT FROM NEW.deletion_reason)
@@ -402,6 +402,42 @@ export const MIGRATIONS: Migration[] = [
        $$ LANGUAGE plpgsql`,
       `CREATE TRIGGER batches_guard BEFORE UPDATE OR DELETE ON reconciliation_batches
          FOR EACH ROW EXECUTE FUNCTION rams_batch_guard()`,
+    ],
+  },
+  {
+    id: "004_soft_delete_generated_ids",
+    statements: [
+      `CREATE OR REPLACE FUNCTION rams_transaction_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN
+           RAISE EXCEPTION 'transaction_records rows cannot be hard-deleted';
+         END IF;
+         IF (to_jsonb(NEW) - 'display_id' - 'deleted_at' - 'deleted_by' - 'deletion_reason') IS DISTINCT FROM
+            (to_jsonb(OLD) - 'display_id' - 'deleted_at' - 'deleted_by' - 'deletion_reason') THEN
+           RAISE EXCEPTION 'transaction_records fields are immutable';
+         END IF;
+         IF OLD.deleted_at IS NOT NULL OR NEW.deleted_at IS NULL OR NEW.deleted_by IS NULL OR NEW.deletion_reason IS NULL THEN
+           RAISE EXCEPTION 'transaction_records may only be soft-deleted once';
+         END IF;
+         RETURN NEW;
+       END;
+       $$ LANGUAGE plpgsql`,
+      `CREATE OR REPLACE FUNCTION rams_batch_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN
+           RAISE EXCEPTION 'reconciliation_batches rows cannot be hard-deleted';
+         END IF;
+         IF (to_jsonb(NEW) - 'reference' - 'is_current' - 'superseded_by' - 'deleted_at' - 'deleted_by' - 'deletion_reason') IS DISTINCT FROM
+            (to_jsonb(OLD) - 'reference' - 'is_current' - 'superseded_by' - 'deleted_at' - 'deleted_by' - 'deletion_reason') THEN
+           RAISE EXCEPTION 'submitted reconciliation_batches fields are immutable';
+         END IF;
+         IF (OLD.deleted_at IS DISTINCT FROM NEW.deleted_at OR OLD.deleted_by IS DISTINCT FROM NEW.deleted_by OR OLD.deletion_reason IS DISTINCT FROM NEW.deletion_reason)
+            AND (OLD.deleted_at IS NOT NULL OR NEW.deleted_at IS NULL OR NEW.deleted_by IS NULL OR NEW.deletion_reason IS NULL) THEN
+           RAISE EXCEPTION 'reconciliation_batches may only be soft-deleted once';
+         END IF;
+         RETURN NEW;
+       END;
+       $$ LANGUAGE plpgsql`,
     ],
   },
 ];
