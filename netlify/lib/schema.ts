@@ -346,10 +346,14 @@ export const MIGRATIONS: Migration[] = [
   {
     id: "002_transaction_amount",
     statements: [
-      `ALTER TABLE transaction_records ADD COLUMN IF NOT EXISTS amount numeric(20,2)`,
-      `UPDATE transaction_records SET amount = 0 WHERE amount IS NULL`,
-      `ALTER TABLE transaction_records ALTER COLUMN amount SET DEFAULT 0`,
-      `ALTER TABLE transaction_records ALTER COLUMN amount SET NOT NULL`,
+      `DO $$ BEGIN
+         ALTER TABLE transaction_records ADD COLUMN IF NOT EXISTS amount numeric(20,2);
+         ALTER TABLE transaction_records ALTER COLUMN amount SET DEFAULT 0;
+         ALTER TABLE transaction_records DISABLE TRIGGER transaction_records_immutable;
+         UPDATE transaction_records SET amount = 0 WHERE amount IS NULL;
+         ALTER TABLE transaction_records ENABLE TRIGGER transaction_records_immutable;
+         ALTER TABLE transaction_records ALTER COLUMN amount SET NOT NULL;
+       END; $$`,
     ],
   },
   {
