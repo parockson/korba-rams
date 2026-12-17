@@ -53,4 +53,7 @@ summary{cursor:pointer;margin:6px 0}
 .tabs{display:flex;gap:4px;margin-bottom:10px}.tab{border:1px solid var(--line);background:#fff;padding:7px 14px;border-radius:6px 6px 0 0;cursor:pointer;font:inherit}.tab-on{background:var(--brand);color:#fff;border-color:var(--brand)}
 .toast{position:fixed;right:20px;bottom:20px;padding:10px 16px;border-radius:8px;color:#fff;z-index:100}.toast-green{background:var(--green)}.toast-red{background:var(--red)}
 .login{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--brand)}.login-card{width:min(380px,92vw)}
+.login-payment{display:block;text-align:center;margin-top:12px;font-weight:600}
+.sidebar-payment{display:block;margin:10px 8px;padding:9px 10px;border-radius:6px;background:#fff;color:var(--brand);text-align:center;text-decoration:none;font-weight:600}
+.sidebar-payment:hover{background:#e8eef5}
 @media(max-width:800px){.layout{flex-direction:column}.sidebar{width:100%;height:auto;position:static}.sidebar nav{flex-direction:row;flex-wrap:wrap}.content{padding:14px}.grid2{grid-template-columns:1fr}}

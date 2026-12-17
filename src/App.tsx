@@ -8,6 +8,7 @@ import { SearchPage } from "./pages/Search";
 import { ReportsPage } from "./pages/Reports";
 import { AuditPage } from "./pages/Audit";
 import { AdminPage } from "./pages/Admin";
+import { PaymentLink } from "./PaymentLink";
 
 function Shell() {
   const { session, can, logout } = useSession();
@@ -47,6 +48,7 @@ function Shell() {
       <aside className="sidebar">
         <div className="brand">RAMS<small>Reconciliation Audit Monitoring</small></div>
         <nav>{allowed.map(([p, label]) => <a key={p} href={`#${p}`} className={current?.[0] === p ? "active" : ""}>{label}</a>)}</nav>
+        <PaymentLink className="sidebar-payment" />
         <div className="me">
           <b>{session.user.fullName}</b>
           <span>{session.user.roles.map((r) => r.name).join(", ") || "No role"}</span>

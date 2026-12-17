@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, errMsg } from "../api";
 import { Alert, Field } from "../ui";
+import { PaymentLink } from "../PaymentLink";
 
 export function LoginPage({ onDone }: { onDone: () => void }) {
   const [username, setUsername] = useState("");
@@ -21,6 +22,7 @@ export function LoginPage({ onDone }: { onDone: () => void }) {
         <Field label="Username"><input autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} /></Field>
         <Field label="Password"><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         <button className="btn btn-primary" disabled={busy || !username || !password}>{busy ? "Signing in…" : "Sign in"}</button>
+        <PaymentLink className="login-payment" />
       </form>
     </div>
   );
